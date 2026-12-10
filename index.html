@@ -1,0 +1,1097 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chess Sidekick</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Hanken+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#0E2A2B; --panel:#143638; --panel2:#1A4244; --line:#245456;
+  --text:#E8F1EE; --mute:#8FB0AA; --amber:#FFB938; --mint:#6FD6A5;
+  --warn:#FF9F43; --bad:#FF5D5D; --blue:#8CB4FF;
+  --head:"Bricolage Grotesque","Hanken Grotesk",system-ui,sans-serif;
+  --body:"Hanken Grotesk",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 var(--body)}
+button,input,select{font:inherit;color:inherit}
+.top{display:flex;align-items:center;gap:16px;flex-wrap:wrap;padding:18px 24px 6px}
+.top h1{margin:0;font:700 26px/1 var(--head);letter-spacing:-.01em}
+.top p{margin:0;color:var(--mute);flex:1;min-width:220px}
+.pill{font-size:13px;padding:4px 10px;border:1px solid var(--line);border-radius:99px;color:var(--mute)}
+.pill.ok{color:var(--mint);border-color:#2f6b57}
+.pill.bad{color:var(--bad);border-color:#7a3a3a}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;padding:12px 24px 32px;align-items:start}
+@media (max-width:900px){.grid{grid-template-columns:1fr}}
+.steps{list-style:none;margin:0 0 12px;padding:0;display:flex;gap:8px;flex-wrap:wrap}
+.steps li{flex:1;min-width:150px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;color:var(--mute);font-size:13px}
+.steps li b{display:block;color:var(--text);font:600 14px var(--head)}
+.steps li[data-s="done"]{border-color:#2f6b57;background:rgba(111,214,165,.07)}
+.steps li[data-s="done"] b::after{content:" \2713";color:var(--mint)}
+.steps li[data-s="active"]{border-color:var(--amber)}
+.toolbar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+button{cursor:pointer;background:var(--panel2);border:1px solid var(--line);padding:8px 14px;border-radius:7px}
+button:hover{border-color:var(--mute)}
+button.primary{background:var(--amber);color:#2a1d00;border-color:var(--amber);font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible,canvas:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+select,input[type=text],input[type=number]{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:7px 9px}
+label.inl{display:flex;align-items:center;gap:8px;color:var(--mute);font-size:14px}
+.stage{position:relative;background:#091d1e;border:1px solid var(--line);border-radius:10px;overflow:hidden;min-height:260px}
+.stage canvas{display:block;width:100%;height:auto;cursor:crosshair;touch-action:none}
+.empty{display:flex;align-items:center;justify-content:center;text-align:center;padding:48px 24px;color:var(--mute);min-height:260px}
+.empty strong{display:block;color:var(--text);font:600 18px var(--head);margin-bottom:6px}
+.nudge{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:10px 0 0;color:var(--mute);font-size:13px}
+.nudge button{padding:3px 10px;min-width:34px}
+#status{margin:12px 0 0;color:var(--text);min-height:24px}
+#status.warn{color:var(--warn)}
+.side{display:flex;flex-direction:column;gap:12px}
+#ovl{width:320px;height:440px;max-width:100%;border:1px solid var(--line);border-radius:12px;background:var(--bg)}
+#banner{padding:10px 12px;border-radius:8px;background:var(--panel);border:1px solid var(--line);font-weight:500}
+#banner.l1{background:rgba(255,185,56,.14);border-color:var(--amber);color:var(--amber)}
+#banner.l2{background:rgba(255,93,93,.14);border-color:var(--bad);color:var(--bad)}
+#banner.flash{animation:fl .5s 6 alternate}
+@keyframes fl{from{opacity:1}to{opacity:.35}}
+#stats{color:var(--mute);font-size:13px}
+#hist{list-style:none;margin:0;padding:0;max-height:240px;overflow:auto;border:1px solid var(--line);border-radius:8px}
+#hist li{display:grid;grid-template-columns:44px 1fr auto;gap:8px;padding:5px 10px;border-bottom:1px solid var(--line);font-size:14px}
+#hist li:last-child{border-bottom:0}
+#hist li.opp{color:var(--mute)}
+#hist .tag{font-size:12px;color:var(--mute)}
+#hist .tag.good{color:var(--mint)}
+#hist .tag.mid{color:var(--warn)}
+#hist .tag.bad{color:var(--bad)}
+details{border:1px solid var(--line);border-radius:8px;padding:8px 12px;background:var(--panel)}
+details summary{cursor:pointer;font:600 14px var(--head)}
+details .box{display:flex;flex-direction:column;gap:10px;margin-top:10px}
+details .r{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+details input[type=text]{flex:1;min-width:140px}
+.hint{color:var(--mute);font-size:13px;margin:0}
+@media (max-width:900px){
+  .grid{display:flex;flex-direction:column;gap:12px;padding:10px 14px 28px}
+  .grid>section,.grid>aside{display:contents}
+  .steps{order:1;margin:0}
+  .toolbar{order:2;margin:0}
+  #status{order:3;margin:0}
+  #ovl{order:4;align-self:center}
+  #banner{order:5}
+  #stats{order:6}
+  .stage{order:7}
+  .nudge{order:8;margin:0}
+  #hist{order:9}
+  details{order:10}
+  #popout{order:11}
+  button,select{min-height:44px}
+  .top{padding:14px}
+  .top p{display:none}
+  .steps li{min-width:140px}
+}
+
+body.native{background:var(--bg);font-size:13px;line-height:1.35;-webkit-user-select:none;user-select:none}
+.native .top{padding:6px 8px 2px}
+.native .top h1,.native .top p{display:none}
+.native .grid{display:flex;flex-direction:column;gap:4px;padding:0 8px 8px}
+.native #ovl{order:0}.native #status{order:1}.native #stats{order:2}.native .toolbar{order:3}
+.native .toolbar label.inl{display:none!important}
+.native .steps,.native .stage,.native .nudge,.native #popout,.native #hist,.native details,
+.native #share,.native #snap,.native #banner,.native label.inl.me{display:none!important}
+.native .toolbar{gap:5px;margin:6px 0}
+.native button,.native select{min-height:0;padding:5px 7px;font-size:12px;border-radius:6px}
+.native button.on{border-color:var(--amber);color:var(--amber)}
+.native #ovl{width:100%;height:auto;max-width:100%;display:block}
+.native #status{margin:4px 0;min-height:0;font-size:12px}
+.native #stats{font-size:12px;margin:2px 0}
+.native .side{gap:4px}
+.nat{display:none}
+.native .nat{display:inline-block}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Chess Sidekick</h1>
+  <p>Reads the board from a shared window, suggests the move, and warns you when the win is slipping away.</p>
+  <span class="pill" id="engineState">Engine: loading</span>
+</header>
+
+<main class="grid">
+  <section>
+    <ol class="steps" id="steps">
+      <li data-k="share"><b>Share the board</b>Pick the window or tab with your game</li>
+      <li data-k="frame"><b>Frame it</b>Drag a square around the board</li>
+      <li data-k="learn"><b>Learn the pieces</b>From a starting position</li>
+      <li data-k="play"><b>Play</b>Advice appears on the right</li>
+    </ol>
+
+    <div class="toolbar">
+      <button class="primary" id="share">Share screen</button>
+      <button id="snap">Choose screenshot</button>
+      <button class="nat" id="frame">Frame board</button>
+      <input type="file" id="snapFile" accept="image/*" hidden>
+      <button id="learn">Learn pieces from starting position</button>
+      <label class="inl">I play
+        <select id="me"><option value="w">White</option><option value="b">Black</option></select>
+      </label>
+    </div>
+
+    <div class="toolbar nat" id="natbar">
+      <button id="nRead">Read board</button>
+      <button id="nFlip">Flip turn</button>
+      <button id="meW">I play White</button>
+      <button id="meB">I play Black</button>
+      <button id="arrowTgl">Arrow on board: off</button>
+      <button id="sizeTgl">Show mini board</button>
+      <button id="soundTgl">Sound: on</button>
+      <button id="lostMinus">Warn earlier</button>
+      <button id="lostPlus">Warn later</button>
+      <button id="closePanel">Close</button>
+      <button id="quit">Stop</button>
+    </div>
+    <div class="stage">
+      <div class="empty" id="empty"><div><strong>No screen shared yet</strong>Press Share screen and choose the window that shows your chess game. For the steadiest results, open this page in its own window beside the game.</div></div>
+      <canvas id="stage" tabindex="0" aria-label="Screen preview. Drag to frame the board. Arrow keys nudge the frame, shift plus arrows resize it."></canvas>
+    </div>
+    <div class="nudge" id="nudge">
+      Nudge frame
+      <button data-n="-1,0,0" aria-label="Move left">&larr;</button>
+      <button data-n="1,0,0" aria-label="Move right">&rarr;</button>
+      <button data-n="0,-1,0" aria-label="Move up">&uarr;</button>
+      <button data-n="0,1,0" aria-label="Move down">&darr;</button>
+      <button data-n="0,0,-2" aria-label="Shrink">&minus;</button>
+      <button data-n="0,0,2" aria-label="Grow">+</button>
+    </div>
+    <p id="status" aria-live="polite"></p>
+  </section>
+
+  <aside class="side">
+    <canvas id="ovl" width="640" height="880"></canvas>
+    <button id="popout">Pop out overlay (floats above other windows)</button>
+    <div id="banner" role="status" aria-live="assertive"></div>
+    <div id="stats"></div>
+    <ul id="hist" aria-label="Moves seen on the board"></ul>
+
+    <details>
+      <summary>Position tools</summary>
+      <div class="box">
+        <div class="r"><input type="text" id="fen" placeholder="Paste a FEN to set the position" aria-label="FEN"><button id="setFen">Set</button></div>
+        <div class="r"><button id="readBoard">Read board from screen</button><button id="flipTurn">Flip side to move</button></div>
+        <p class="hint">Normally you never need these. Use them if you start mid-game or the tracker loses the thread.</p>
+      </div>
+    </details>
+
+    <details>
+      <summary>Settings</summary>
+      <div class="box">
+        <label class="inl">Think time <input type="range" id="tTime" min="500" max="6000" step="250"> <span id="tTimeV"></span></label>
+        <label class="inl">Win is out of reach at <input type="number" id="tLost" step="0.1" min="-6" max="0" style="width:80px"> pawns</label>
+        <label class="inl">Early warning margin <input type="number" id="tMargin" step="0.1" min="0.2" max="3" style="width:80px"> pawns</label>
+        <label class="inl"><input type="checkbox" id="tSound"> Play a sound on alerts</label>
+        <label class="inl">Board view
+          <select id="tView"><option value="auto">Detect automatically</option><option value="w">White at the bottom</option><option value="b">Black at the bottom</option></select>
+        </label>
+        <div class="r"><input type="text" id="engUrl" placeholder="Custom stockfish.js URL"><button id="engLoad">Load</button></div>
+        <div class="r"><label class="inl">or a local file <input type="file" id="engFile" accept=".js"></label></div>
+        <div class="r"><button id="resetTpl">Forget learned pieces</button></div>
+      </div>
+    </details>
+  </aside>
+</main>
+
+<video id="src" muted playsinline style="position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none"></video>
+
+<script>
+(() => {
+'use strict';
+const $ = s => document.querySelector(s);
+
+/* ---------- constants ---------- */
+const LIBS = {
+  chess: [
+    './chess.min.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js',
+    'https://cdn.jsdelivr.net/npm/chess.js@0.10.3/chess.min.js'
+  ],
+  engine: [
+    './stockfish.js',
+    'https://cdnjs.cloudflare.com/ajax/libs/stockfish.js/10.0.2/stockfish.js',
+    'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js'
+  ]
+};
+const SQ = 32, BW = SQ * 8, NPX = SQ * SQ;
+const PIECE_CODES = ['', 'wP','wN','wB','wR','wQ','wK', 'bP','bN','bB','bR','bQ','bK'];
+const PIDX = {P:1,N:2,B:3,R:4,Q:5,K:6,p:7,n:8,b:9,r:10,q:11,k:12};
+const START_FEN = 'rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR w KQkq - 0 1';
+const KEY = 'chess-sidekick-v1';
+const MARGIN = 0.6;
+const C = {bg:'#0E2A2B',panel:'#143638',line:'#245456',text:'#E8F1EE',mute:'#8FB0AA',amber:'#FFB938',mint:'#6FD6A5',warn:'#FF9F43',bad:'#FF5D5D',blue:'#8CB4FF'};
+const GLYPH = {1:'\u265F\uFE0E',2:'\u265E',3:'\u265D',4:'\u265C',5:'\u265B',6:'\u265A'};
+
+/* ---------- state ---------- */
+const S = {
+  video: $('#src'), stream: null, snap: null, crop: null, bottom: 'w', me: 'w', meTouched: false,
+  templates: {}, game: null, synced: false, hist: [], evals: {}, advice: null,
+  feat: new Array(64), lastCosts: null, avg: 0, pending: null, lost: 0,
+  stable: 0, lastHash: null, lastMism: -1, nativeData: null, nativeNew: false, compact: true, arrowOn: false,
+  settings: {time: 2000, lost: -1.5, margin: 0.7, sound: true, view: 'auto'},
+  alert: {level: 0, t: 0}, status: '', statusWarn: false, ac: null
+};
+const E = {w: null, ready: false, busy: false, queued: null, cur: null, label: 'Engine: loading', cls: ''};
+
+const START_PL = placementFromFen(START_FEN);
+const NATIVE = typeof Android !== 'undefined';
+const SNAP_ONLY = !(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+
+/* ---------- helpers ---------- */
+function placementFromFen(fen) {
+  const rows = fen.split(' ')[0].split('/');
+  const out = new Uint8Array(64);
+  for (let i = 0; i < 8; i++) {
+    const rank = 7 - i; let file = 0;
+    for (const ch of rows[i]) {
+      if (ch >= '1' && ch <= '8') file += +ch;
+      else { out[rank * 8 + file] = PIDX[ch] || 0; file++; }
+    }
+  }
+  return out;
+}
+const fenKey = fen => fen.split(' ').slice(0, 4).join(' ');
+const darkKey = i => (((i >> 3) + (i & 7)) & 1) === 0 ? 0 : 1;
+function dispToIdx(r, c) {
+  const f = S.bottom === 'w' ? c : 7 - c;
+  const rk = S.bottom === 'w' ? 7 - r : r;
+  return rk * 8 + f;
+}
+function idxToDisp(i) {
+  const rk = i >> 3, f = i & 7;
+  return S.bottom === 'w' ? {r: 7 - rk, c: f} : {r: rk, c: 7 - f};
+}
+const uciToIdx = u => 'abcdefgh'.indexOf(u[0]) + (+u[1] - 1) * 8;
+function uciToSan(fen, uci) {
+  try {
+    const t = new Chess(); if (!t.load(fen)) return uci;
+    const m = t.move({from: uci.slice(0, 2), to: uci.slice(2, 4), promotion: uci[4]});
+    return m ? m.san : uci;
+  } catch (e) { return uci; }
+}
+function say(msg, warn) { S.status = msg; S.statusWarn = !!warn; render(); }
+function hasTemplates() { return Object.keys(S.templates).length > 0; }
+
+function loadScript(urls) {
+  return urls.reduce((p, u) => p.catch(() => new Promise((res, rej) => {
+    const s = document.createElement('script'); s.src = u; s.onload = res; s.onerror = () => rej(new Error('load ' + u));
+    document.head.appendChild(s);
+  })), Promise.reject());
+}
+
+/* ---------- persistence ---------- */
+function saveProfile() {
+  try {
+    const t = {};
+    for (const k in S.templates) t[k] = Array.from(S.templates[k], v => Math.round(v * 100) / 100);
+    localStorage.setItem(KEY, JSON.stringify({crop: S.crop, templates: t, bottom: S.bottom, me: S.me, settings: S.settings}));
+  } catch (e) {}
+}
+function loadProfile() {
+  try {
+    const raw = localStorage.getItem(KEY); if (!raw) return;
+    const p = JSON.parse(raw);
+    if (p.crop) S.crop = p.crop;
+    if (p.bottom) S.bottom = p.bottom;
+    if (p.me) { S.me = p.me; S.meTouched = true; }
+    if (p.settings) Object.assign(S.settings, p.settings);
+    if (p.templates) for (const k in p.templates) S.templates[k] = Float32Array.from(p.templates[k]);
+  } catch (e) {}
+}
+
+/* ---------- screen capture ---------- */
+async function share() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) {
+    return say('This browser cannot capture a screen. Use Choose screenshot instead, or open this file in desktop Chrome or Edge.', true);
+  }
+  try {
+    if (!S.ac) S.ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (S.ac.state === 'suspended') S.ac.resume();
+  } catch (e) {}
+  try {
+    const st = await navigator.mediaDevices.getDisplayMedia({video: {frameRate: 10}, audio: false});
+    S.stream = st; S.snap = null; S.video.srcObject = st; await S.video.play();
+    st.getVideoTracks()[0].addEventListener('ended', () => { S.stream = null; say('Screen sharing stopped. Press Share screen to continue.', true); });
+    say(S.crop ? 'Check that the amber frame still sits on the board.' : 'Now drag a square around the board on the preview.');
+  } catch (e) {
+    say('Screen sharing was cancelled or is blocked. Use Chrome or Edge on a desktop and allow screen capture.', true);
+  }
+}
+
+function srcInfo() {
+  if (NATIVE) return null;
+  if (S.snap) return {el: S.snap, w: S.snap.width, h: S.snap.height};
+  const v = S.video;
+  if (S.stream && v.videoWidth) return {el: v, w: v.videoWidth, h: v.videoHeight};
+  return null;
+}
+const hasSrc = () => NATIVE ? !!S.nativeData : !!srcInfo();
+
+function loadSnapshot(file) {
+  try {
+    if (!S.ac) S.ac = new (window.AudioContext || window.webkitAudioContext)();
+    if (S.ac.state === 'suspended') S.ac.resume();
+  } catch (e) {}
+  const url = URL.createObjectURL(file), img = new Image();
+  img.onload = () => {
+    const sc = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas');
+    c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    URL.revokeObjectURL(url);
+    S.snap = c;
+    processSnapshot();
+  };
+  img.onerror = () => say('That image could not be opened. Try another screenshot.', true);
+  img.src = url;
+}
+function processSnapshot() {
+  render();
+  if (!S.crop) return say('Drag a square around the board on the screenshot.');
+  if (!hasTemplates()) return say('Frame the board, then use a screenshot of a starting position and press Learn pieces.');
+  if (!window.Chess) return say('The chess library has not loaded yet. Check your connection.', true);
+  const data = grabBoard(); if (!data) return;
+  const costs = boardCosts(data); S.lastCosts = costs;
+  if (S.synced && S.game) {
+    const cur = placementFromFen(S.game.fen()), curCost = total(cur, costs);
+    if (mismatches(cur, costs) === 0) return say('Same position as the last screenshot.');
+    const cand = inferMove(costs, curCost);
+    if (cand) { commitMoves(cand.moves); return say('Saw ' + cand.moves.length + (cand.moves.length > 1 ? ' new moves.' : ' new move.') + ' Advice is updating.'); }
+  }
+  readBoard();
+}
+
+const bc = document.createElement('canvas'); bc.width = bc.height = BW;
+const bctx = bc.getContext('2d', {willReadFrequently: true});
+function grabBoard() {
+  if (NATIVE) return S.crop && S.nativeData ? S.nativeData : null;
+  const src = srcInfo(); if (!src || !S.crop) return null;
+  const c = S.crop, W = src.w, H = src.h;
+  bctx.imageSmoothingEnabled = true; bctx.imageSmoothingQuality = 'high';
+  bctx.drawImage(src.el, c.x * W, c.y * H, c.w * W, c.h * H, 0, 0, BW, BW);
+  return bctx.getImageData(0, 0, BW, BW).data;
+}
+
+/* ---------- recognition ---------- */
+// Returns 64 feature vectors in display order (row * 8 + col).
+function computeFeatures(data) {
+  const feats = new Array(64);
+  const rr = new Uint8Array(348), gg = new Uint8Array(348), bb = new Uint8Array(348);
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    let n = 0;
+    for (let y = 0; y < SQ; y++) for (let x = 0; x < SQ; x++) {
+      if (y < 3 || y >= SQ - 3 || x < 3 || x >= SQ - 3) {
+        const p = ((r * SQ + y) * BW + c * SQ + x) * 4;
+        rr[n] = data[p]; gg[n] = data[p + 1]; bb[n] = data[p + 2]; n++;
+      }
+    }
+    rr.sort(); gg.sort(); bb.sort();
+    const br = rr[n >> 1], bg = gg[n >> 1], bl = bb[n >> 1];
+    const F = new Float32Array(NPX);
+    for (let y = 2; y < SQ - 2; y++) for (let x = 2; x < SQ - 2; x++) {
+      const p = ((r * SQ + y) * BW + c * SQ + x) * 4;
+      const R = data[p], G = data[p + 1], B = data[p + 2];
+      const d = Math.abs(R - br) + Math.abs(G - bg) + Math.abs(B - bl);
+      if (d > 70) F[y * SQ + x] = 0.2 + 0.8 * (0.299 * R + 0.587 * G + 0.114 * B) / 255;
+    }
+    feats[r * 8 + c] = F;
+  }
+  return feats;
+}
+function msd(a, b) { let s = 0; for (let i = 0; i < NPX; i++) { const d = a[i] - b[i]; s += d * d; } return s / NPX; }
+function brightness(F) { let s = 0, n = 0; for (let i = 0; i < NPX; i++) if (F[i] > 0) { s += F[i]; n++; } return n > 24 ? s / n : null; }
+function fgFrac(F) { let n = 0; for (let i = 0; i < NPX; i++) if (F[i] > 0) n++; return n / NPX; }
+
+// costs[idx * 13 + pieceIndex]: how badly square idx looks unlike that piece (0 = perfect)
+function boardCosts(data) {
+  const feats = computeFeatures(data);
+  const costs = new Float32Array(64 * 13);
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const idx = dispToIdx(r, c), F = feats[r * 8 + c];
+    S.feat[idx] = F;
+    let e = 0; for (let k = 0; k < NPX; k++) e += F[k] * F[k];
+    costs[idx * 13] = Math.min(2, (e / NPX) / 0.06);
+    const dk = darkKey(idx);
+    for (let p = 1; p <= 12; p++) {
+      const code = PIECE_CODES[p];
+      let t = S.templates[code + '_' + dk], pen = 0;
+      if (!t) { t = S.templates[code + '_' + (1 - dk)]; pen = 0.25; }
+      costs[idx * 13 + p] = t ? Math.min(2, msd(F, t) / 0.06 + pen) : 1.2;
+    }
+  }
+  return costs;
+}
+function total(pl, costs) { let s = 0; for (let i = 0; i < 64; i++) s += costs[i * 13 + pl[i]]; return s; }
+function mismatches(pl, costs) {
+  let n = 0;
+  for (let i = 0; i < 64; i++) {
+    let best = 0, bc2 = costs[i * 13];
+    for (let p = 1; p <= 12; p++) if (costs[i * 13 + p] < bc2) { bc2 = costs[i * 13 + p]; best = p; }
+    if (best !== pl[i]) n++;
+  }
+  return n;
+}
+
+function learnStart() {
+  if (!hasSrc()) return say('Share your screen or choose a screenshot first.', true);
+  if (!S.crop) return say('Drag a square around the board on the preview first.', true);
+  if (!window.Chess) return say('The chess library has not loaded yet. Check your connection.', true);
+  const data = grabBoard(); if (!data) return say('No video frame yet. Try again in a second.', true);
+  const feats = computeFeatures(data);
+  let bottom = S.settings.view;
+  if (bottom === 'auto') {
+    const avg = rows => { let s = 0, n = 0; for (const r of rows) for (let c = 0; c < 8; c++) { const b = brightness(feats[r * 8 + c]); if (b != null) { s += b; n++; } } return n ? s / n : 0; };
+    bottom = avg([6, 7]) > avg([0, 1]) ? 'w' : 'b';
+  }
+  S.bottom = bottom;
+  const groups = {};
+  let bad = 0;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const idx = dispToIdx(r, c), p = START_PL[idx], F = feats[r * 8 + c], f = fgFrac(F);
+    if (!p) { if (f > 0.22) bad++; continue; }
+    if (f < 0.08) bad++;
+    const key = PIECE_CODES[p] + '_' + darkKey(idx);
+    (groups[key] = groups[key] || []).push(F);
+  }
+  S.templates = {};
+  for (const k in groups) {
+    const t = new Float32Array(NPX);
+    for (const F of groups[k]) for (let i = 0; i < NPX; i++) t[i] += F[i] / groups[k].length;
+    S.templates[k] = t;
+  }
+  if (!S.meTouched) { S.me = S.bottom; $('#me').value = S.me; }
+  newGame(START_FEN);
+  grabAndCost();
+  saveProfile();
+  if (bad > 5) say('Learned, but this does not look like a clean starting position. Check that the frame covers exactly the board, then try again.', true);
+  else say('Learned ' + Object.keys(S.templates).length + ' piece looks (' + (S.bottom === 'w' ? 'White' : 'Black') + ' at the bottom). Tracking from the starting position.');
+}
+function grabAndCost() { const d = grabBoard(); if (d) S.lastCosts = boardCosts(d); }
+
+function readBoard() {
+  if (!hasSrc() || !S.crop) return say('Share your screen or choose a screenshot, and frame the board first.', true);
+  if (!hasTemplates()) return say('Learn the pieces first. Open a new game or the analysis board once, then press Learn pieces.', true);
+  if (!window.Chess) return say('The chess library has not loaded yet.', true);
+  const data = grabBoard(); if (!data) return;
+  const costs = boardCosts(data);
+  const pl = new Uint8Array(64);
+  for (let i = 0; i < 64; i++) {
+    let best = 0, bc2 = costs[i * 13];
+    for (let p = 1; p <= 12; p++) if (costs[i * 13 + p] < bc2) { bc2 = costs[i * 13 + p]; best = p; }
+    pl[i] = best;
+  }
+  const sym = ' PNBRQKpnbrqk';
+  const rows = [];
+  for (let rank = 7; rank >= 0; rank--) {
+    let s = '', empty = 0;
+    for (let f = 0; f < 8; f++) {
+      const p = pl[rank * 8 + f];
+      if (!p) empty++; else { if (empty) { s += empty; empty = 0; } s += sym[p]; }
+    }
+    if (empty) s += empty; rows.push(s);
+  }
+  let castle = '';
+  if (pl[4] === 6 && pl[7] === 4) castle += 'K';
+  if (pl[4] === 6 && pl[0] === 4) castle += 'Q';
+  if (pl[60] === 12 && pl[63] === 10) castle += 'k';
+  if (pl[60] === 12 && pl[56] === 10) castle += 'q';
+  const fen = rows.join('/') + ' ' + S.me + ' ' + (castle || '-') + ' - 0 1';
+  const t = new Chess();
+  if (!t.load(fen)) return say('The board could not be read cleanly (every position needs one king per side). Check the frame and try again.', true);
+  newGame(fen);
+  $('#fen').value = fen;
+  say('Position read. It is set to ' + (S.me === 'w' ? 'White' : 'Black') + ' to move. If it is actually the opponent\u2019s turn, press Flip side to move.');
+}
+
+/* ---------- move tracking ---------- */
+function mismSet(pl, costs) {
+  const out = [];
+  for (let i = 0; i < 64; i++) {
+    let best = 0, bc2 = costs[i * 13];
+    for (let p = 1; p <= 12; p++) if (costs[i * 13 + p] < bc2) { bc2 = costs[i * 13 + p]; best = p; }
+    if (best !== pl[i]) out.push(i);
+  }
+  return out;
+}
+function inferMove(costs, curCost, M) {
+  const touch = m => !M || M.length === 0 || M.includes(uciToIdx(m.from)) || M.includes(uciToIdx(m.to));
+  const g = S.game;
+  if (g.game_over()) return null;
+  let best = null;
+  const consider = (moves, fen, extra) => {
+    const c = total(placementFromFen(fen), costs) + extra;
+    if (!best || c < best.cost) best = {moves, cost: c, key: fenKey(fen)};
+  };
+  const first = g.moves({verbose: true}).filter(touch);
+  for (const a of first) {
+    const ma = {from: a.from, to: a.to, promotion: a.promotion};
+    g.move(ma); consider([ma], g.fen(), 0); g.undo();
+  }
+  if (best && best.cost + MARGIN < curCost) return best;
+  for (const a of first) {
+    const ma = {from: a.from, to: a.to, promotion: a.promotion};
+    g.move(ma);
+    if (!g.game_over()) {
+      for (const b of g.moves({verbose: true}).filter(touch)) {
+        const mb = {from: b.from, to: b.to, promotion: b.promotion};
+        g.move(mb); consider([ma, mb], g.fen(), 0.15); g.undo();
+      }
+    }
+    g.undo();
+  }
+  return best && best.cost + MARGIN < curCost ? best : null;
+}
+
+function newGame(fen) {
+  const g = new Chess(); g.load(fen);
+  S.game = g; S.synced = true; S.hist = []; S.evals = {}; S.advice = null;
+  S.alert = {level: 0, t: 0}; S.pending = null; S.lost = 0;
+  requestAnalysis(g.fen()); render();
+}
+
+function commitMoves(moves) {
+  for (const m of moves) {
+    const fenBefore = S.game.fen(), color = S.game.turn();
+    const res = S.game.move({from: m.from, to: m.to, promotion: m.promotion});
+    if (!res) break;
+    S.hist.push({color, san: res.san, uci: m.from + m.to + (m.promotion || ''), fenBefore, fenAfter: S.game.fen(), loss: null, followed: false});
+  }
+  S.advice = null; S.lost = 0;
+  if (S.lastCosts) learnMissing(S.lastCosts);
+  requestAnalysis(S.game.fen());
+  render();
+}
+function learnMissing(costs) {
+  const pl = placementFromFen(S.game.fen()); let added = 0;
+  for (let i = 0; i < 64; i++) {
+    const p = pl[i]; if (!p) continue;
+    const key = PIECE_CODES[p] + '_' + darkKey(i);
+    if (S.templates[key] || !S.feat[i]) continue;
+    if (costs[i * 13 + p] < 0.9) { S.templates[key] = Float32Array.from(S.feat[i]); added++; }
+  }
+  if (added) saveProfile();
+}
+
+function frameHash(d) { let h = 2166136261; for (let i = 0; i < d.length; i += 61) { h ^= d[i]; h = Math.imul(h, 16777619); } return h; }
+let busyTick = false;
+function tick() {
+  if (busyTick) return; busyTick = true;
+  try { doTick(); } catch (e) { console.error(e); } finally { busyTick = false; }
+}
+function doTick() {
+  if (!NATIVE && (S.snap || !S.stream)) return;
+  if (!S.crop || !hasTemplates() || !S.game || !window.Chess) return;
+
+  const data = grabBoard(); if (!data) return;
+  if (NATIVE) {
+    const h = frameHash(data);
+    if (h === S.lastHash) {
+      if (S.pending && ++S.pending.n >= 2) { const c = S.pending.cand; S.pending = null; S.lastHash = null; commitMoves(c.moves); }
+      else if (S.lastMism === 0) { S.stable++; if (S.stable === 3) updateAlert(); }
+      return;
+    }
+    S.lastHash = h;
+  }
+  const costs = boardCosts(data); S.lastCosts = costs;
+  const cur = placementFromFen(S.game.fen());
+  const curCost = total(cur, costs); S.avg = curCost / 64;
+  const mism = mismatches(cur, costs);
+  S.lastMism = mism;
+  S.stable = mism === 0 ? S.stable + 1 : 0;
+  if (S.stable === 3) updateAlert();
+  if (mism === 0) { S.pending = null; S.lost = 0; return; }
+  if (mism > 12 && total(START_PL, costs) + 3 < curCost) { newGame(START_FEN); say('New game detected. Tracking from the starting position.'); return; }
+  let cand = inferMove(costs, curCost, mismSet(cur, costs));
+  if (cand && NATIVE && cand.cost / 64 > 0.3) cand = null;
+  if (cand) {
+    if (S.pending && S.pending.key === cand.key) S.pending.n++; else S.pending = {key: cand.key, n: 1, cand};
+    if (S.pending.n >= 2) { commitMoves(cand.moves); S.pending = null; S.lastHash = null; }
+  } else {
+    S.pending = null;
+    if (mism >= 5) S.lost++; else S.lost = 0;
+  }
+}
+
+/* ---------- engine ---------- */
+function setEngine(label, cls) { E.label = label; E.cls = cls || ''; renderEngine(); }
+async function loadEngine(customUrl, file) {
+  if (E.w) { try { E.w.terminate(); } catch (e) {} }
+  E.w = null; E.ready = false; E.busy = false; E.cur = null;
+  setEngine('Engine: loading');
+  let text = null;
+  try {
+    if (file) text = await file.text();
+    else {
+      for (const u of (customUrl ? [customUrl] : LIBS.engine)) {
+        try { const r = await fetch(u); if (r.ok) { text = await r.text(); break; } } catch (e) {}
+      }
+    }
+  } catch (e) {}
+  if (!text) { setEngine('Engine: could not load (see Settings)', 'bad'); say('The Stockfish engine could not be downloaded. Check your connection, or pick a local stockfish.js file under Settings.', true); return; }
+  try {
+    const url = URL.createObjectURL(new Blob([text], {type: 'text/javascript'}));
+    const w = new Worker(url);
+    w.onmessage = ev => onEngineLine(typeof ev.data === 'string' ? ev.data : String(ev.data));
+    w.onerror = () => setEngine('Engine: failed to start', 'bad');
+    E.w = w; w.postMessage('uci');
+  } catch (e) { setEngine('Engine: failed to start', 'bad'); }
+}
+function onEngineLine(line) {
+  if (line === 'uciok') { E.w.postMessage('isready'); return; }
+  if (line === 'readyok') { E.ready = true; setEngine('Engine: ready', 'ok'); runQueued(); return; }
+  if (line.startsWith('info ')) return onInfo(line);
+  if (line.startsWith('bestmove')) return onBest(line);
+}
+function requestAnalysis(fen) {
+  if (S.game && S.game.game_over()) { E.queued = null; return; }
+  E.queued = fen;
+  if (!E.w || !E.ready) return;
+  if (E.busy) { E.w.postMessage('stop'); return; }
+  runQueued();
+}
+function runQueued() {
+  if (!E.queued || E.busy || !E.ready) return;
+  const fen = E.queued; E.queued = null; E.busy = true; E.cur = {fen};
+  E.w.postMessage('position fen ' + fen);
+  E.w.postMessage('go movetime ' + (fen.split(' ')[1] === S.me ? S.settings.time : Math.min(900, S.settings.time)));
+}
+function onInfo(line) {
+  const cur = E.cur; if (!cur || !E.busy) return;
+  const sm = line.match(/ score (cp|mate) (-?\d+)/); if (!sm) return;
+  if (/ (lowerbound|upperbound)/.test(line)) return;
+  const d = +((line.match(/ depth (\d+)/) || [0, 0])[1]);
+  const pv = ((line.match(/ pv (.+)$/) || [0, ''])[1]).split(' ').filter(Boolean);
+  const n = +sm[2];
+  const v = sm[1] === 'cp' ? n : (n > 0 ? 1 : -1) * (10000 - Math.abs(n) * 10);
+  const white = cur.fen.split(' ')[1] === 'w' ? v : -v;
+  const key = fenKey(cur.fen), prev = S.evals[key];
+  const best = pv[0] || (prev && prev.best) || '';
+  S.evals[key] = {white, depth: d, best, final: false, san: best ? uciToSan(cur.fen, best) : ''};
+  afterEval(key);
+}
+function onBest(line) {
+  E.busy = false;
+  const cur = E.cur;
+  if (E.queued) { runQueued(); return; }
+  if (!cur) return;
+  const key = fenKey(cur.fen), bm = line.split(/\s+/)[1], ev = S.evals[key];
+  if (ev) {
+    ev.final = true;
+    if (bm && bm !== '(none)') { ev.best = bm; ev.san = uciToSan(cur.fen, bm); }
+  }
+  afterEval(key);
+}
+function afterEval(key) {
+  if (S.game && key === fenKey(S.game.fen())) { S.advice = S.evals[key]; updateAlert(); }
+  scoreHistory(); render();
+}
+
+/* ---------- scoring and alerts ---------- */
+function scoreHistory() {
+  const cl = v => Math.max(-1000, Math.min(1000, v));
+  for (const h of S.hist) {
+    if (h.loss != null) continue;
+    const b = S.evals[fenKey(h.fenBefore)], a = S.evals[fenKey(h.fenAfter)];
+    if (!b || !a || !a.final) continue;
+    const sgn = h.color === 'w' ? 1 : -1;
+    h.loss = Math.max(0, (cl(b.white) - cl(a.white)) * sgn / 100);
+    h.followed = !!b.best && b.best === h.uci;
+  }
+}
+const userEval = ev => (S.me === 'w' ? ev.white : -ev.white) / 100;
+function zoneLabel(u) {
+  const L = S.settings.lost, m = S.settings.margin;
+  if (u <= L) return 'Lost against best play';
+  if (u <= L + m) return 'Close to the line';
+  if (u <= -0.3) return 'Slightly worse';
+  if (u < 0.3) return 'Level';
+  if (u < 1) return 'Slightly better';
+  if (u < 3) return 'Clearly better';
+  return 'Winning';
+}
+function updateAlert() {
+  const ev = S.advice; if (!ev || ev.depth < 8) return;
+  if (NATIVE && (!ev.final || S.stable < 3)) return;
+  const u = userEval(ev), L = S.settings.lost, m = S.settings.margin;
+  const lvl = u <= L ? 2 : (u <= L + m ? 1 : 0);
+  if (lvl > S.alert.level) { S.alert.level = lvl; S.alert.t = Date.now(); beep(lvl); }
+  else if (lvl < S.alert.level) {
+    const back = lvl === 0 ? u > L + m + 0.3 : u > L + 0.3;
+    if (back) S.alert.level = lvl;
+  }
+}
+function beep(level) {
+  if (NATIVE) { try { Android.vibrate(level); } catch (e) {} }
+  try { if (navigator.vibrate) navigator.vibrate(level === 2 ? [220, 100, 220] : [160]); } catch (e) {}
+  if (!S.settings.sound) return;
+  try {
+    const ac = S.ac || (S.ac = new (window.AudioContext || window.webkitAudioContext)());
+    if (ac.state === 'suspended') ac.resume();
+    const seq = level === 2 ? [[440, 0], [330, 0.22], [247, 0.44]] : [[660, 0], [660, 0.22]];
+    for (const [f, t] of seq) {
+      const o = ac.createOscillator(), gn = ac.createGain(), t0 = ac.currentTime + t;
+      o.type = 'sine'; o.frequency.value = f;
+      gn.gain.setValueAtTime(0.0001, t0);
+      gn.gain.exponentialRampToValueAtTime(0.25, t0 + 0.02);
+      gn.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      o.connect(gn); gn.connect(ac.destination); o.start(t0); o.stop(t0 + 0.2);
+    }
+  } catch (e) {}
+}
+const alertText = lvl => lvl === 2 ? 'Win is out of reach against best play' : lvl === 1 ? 'Close to the line: one more slip' : '';
+
+/* ---------- drawing ---------- */
+function arrow(g, x1, y1, x2, y2, wd, col) {
+  const a = Math.atan2(y2 - y1, x2 - x1), hl = wd * 2.4;
+  const ex = x2 - Math.cos(a) * hl * 0.6, ey = y2 - Math.sin(a) * hl * 0.6;
+  g.strokeStyle = col; g.fillStyle = col; g.lineWidth = wd; g.lineCap = 'round';
+  g.beginPath(); g.moveTo(x1, y1); g.lineTo(ex, ey); g.stroke();
+  g.beginPath(); g.moveTo(x2, y2);
+  g.lineTo(x2 - hl * Math.cos(a - 0.45), y2 - hl * Math.sin(a - 0.45));
+  g.lineTo(x2 - hl * Math.cos(a + 0.45), y2 - hl * Math.sin(a + 0.45));
+  g.closePath(); g.fill();
+}
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+function drawOverlay() {
+  const cv = $('#ovl'), g = cv.getContext('2d'), W = 320;
+  const compact = NATIVE && S.compact, H = compact ? 140 : 440, oy = compact ? 300 : 0;
+  if (cv.height !== H * 2) cv.height = H * 2;
+  g.setTransform(2, 0, 0, 2, 0, -2 * oy);
+  g.fillStyle = C.bg; g.fillRect(0, oy, W, H);
+  const bs = 288, bx = 16, by = 12, sq = bs / 8;
+  const pl = S.synced && S.game ? placementFromFen(S.game.fen()) : new Uint8Array(64);
+  const last = S.hist.length ? S.hist[S.hist.length - 1] : null;
+  const hl = last ? [uciToIdx(last.uci.slice(0, 2)), uciToIdx(last.uci.slice(2, 4))] : [];
+  if (!compact) for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const idx = dispToIdx(r, c);
+    g.fillStyle = darkKey(idx) === 0 ? '#4A8077' : '#D9E6DF';
+    g.fillRect(bx + c * sq, by + r * sq, sq, sq);
+    if (hl.includes(idx)) { g.fillStyle = 'rgba(255,185,56,.38)'; g.fillRect(bx + c * sq, by + r * sq, sq, sq); }
+  }
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.font = Math.round(sq * 0.86) + 'px "Segoe UI Symbol","Noto Sans Symbols 2","Apple Symbols","DejaVu Sans",serif';
+  for (let i = 0; i < (compact ? 0 : 64); i++) {
+    const p = pl[i]; if (!p) continue;
+    const d = idxToDisp(i), white = p <= 6;
+    const x = bx + (d.c + 0.5) * sq, y = by + (d.r + 0.54) * sq;
+    g.lineWidth = 1.4; g.strokeStyle = white ? '#10201F' : '#F7F4EA'; g.fillStyle = white ? '#F7F4EA' : '#16211F';
+    const ch = GLYPH[((p - 1) % 6) + 1];
+    g.strokeText(ch, x, y); g.fillText(ch, x, y);
+  }
+  const ready = S.synced && S.game;
+  const myTurn = ready && S.game.turn() === S.me;
+  const adv = ready ? S.advice : null;
+  if (!compact && adv && adv.best && !S.game.game_over()) {
+    const a = uciToIdx(adv.best.slice(0, 2)), b = uciToIdx(adv.best.slice(2, 4));
+    const da = idxToDisp(a), db = idxToDisp(b);
+    g.globalAlpha = 0.88;
+    arrow(g, bx + (da.c + .5) * sq, by + (da.r + .5) * sq, bx + (db.c + .5) * sq, by + (db.r + .5) * sq, 7, myTurn ? C.amber : C.blue);
+    g.globalAlpha = 1;
+  }
+  g.textAlign = 'left'; g.textBaseline = 'alphabetic';
+  g.font = '500 13px "Hanken Grotesk",system-ui,sans-serif';
+  g.fillStyle = C.mute;
+  let label, big = '', small = '';
+  if (!ready) { label = E.cls === 'bad' ? 'Engine unavailable' : 'Waiting for a position'; big = '\u2014'; }
+  else if (S.game.game_over()) { label = 'Game over'; big = S.game.in_checkmate() ? 'Checkmate' : 'Draw'; }
+  else if (!adv || !adv.best) { label = 'Thinking\u2026'; big = '\u2026'; }
+  else {
+    label = myTurn ? 'Best move for you' : 'Opponent to move. Likely reply:';
+    big = adv.san || adv.best;
+    small = adv.best.slice(0, 2) + ' \u2192 ' + adv.best.slice(2, 4);
+  }
+  g.fillText(label, 16, 326);
+  g.font = '700 32px "Bricolage Grotesque","Hanken Grotesk",system-ui,sans-serif';
+  g.fillStyle = myTurn ? C.amber : C.text; g.fillText(big, 16, 360);
+  g.font = '500 13px "Hanken Grotesk",system-ui,sans-serif'; g.fillStyle = C.mute;
+  g.textAlign = 'right'; g.fillText(small, 304, 360);
+  // eval line + bar
+  let u = null;
+  if (adv) u = userEval(adv);
+  g.textAlign = 'left';
+  g.fillText(adv ? (u > 0 ? '+' : '') + u.toFixed(1) + '  ' + zoneLabel(u) : 'No evaluation yet', 16, 380);
+  g.textAlign = 'right'; g.fillText(adv ? 'depth ' + adv.depth : '', 304, 380);
+  const gx = 16, gy = 388, gw = 288, gh = 8;
+  const grd = g.createLinearGradient(gx, 0, gx + gw, 0);
+  grd.addColorStop(0, '#7a3434'); grd.addColorStop(0.5, '#2F5E5C'); grd.addColorStop(1, '#3f9d79');
+  g.fillStyle = grd; roundRect(g, gx, gy, gw, gh, 4); g.fill();
+  const pos = v => gx + (Math.max(-4, Math.min(4, v)) + 4) / 8 * gw;
+  g.fillStyle = C.bad; g.fillRect(pos(S.settings.lost) - 1, gy - 3, 2, gh + 6);
+  g.fillStyle = C.warn; g.fillRect(pos(S.settings.lost + S.settings.margin) - 1, gy - 3, 2, gh + 6);
+  if (u != null) { g.fillStyle = '#fff'; g.beginPath(); g.arc(pos(u), gy + gh / 2, 6, 0, 7); g.fill(); }
+  // banner
+  const lvl = S.alert.level, by2 = 406, bh = 26;
+  const flashing = lvl > 0 && Date.now() - S.alert.t < 5000 && Math.floor((Date.now() - S.alert.t) / 350) % 2 === 0;
+  let fill = C.panel, txt = C.text, msg = adv ? zoneLabel(u) : (S.status ? S.status.slice(0, 44) : 'Ready when you are');
+  if (lvl === 1) { fill = flashing ? '#ffd27a' : C.amber; txt = '#2a1d00'; msg = alertText(1); }
+  if (lvl === 2) { fill = flashing ? '#ff8f8f' : C.bad; txt = '#2a0505'; msg = alertText(2); }
+  g.fillStyle = fill; roundRect(g, 16, by2, 288, bh, 7); g.fill();
+  g.fillStyle = txt; g.textAlign = 'center'; g.font = '600 13px "Hanken Grotesk",system-ui,sans-serif';
+  g.fillText(msg, 160, by2 + 17);
+}
+
+function drawStage() {
+  const src = srcInfo(), cv = $('#stage');
+  if (!src) { $('#empty').hidden = false; cv.style.display = 'none'; return; }
+  $('#empty').hidden = true; cv.style.display = 'block';
+  const w = Math.min(src.w, 1280), h = Math.round(w * src.h / src.w);
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const g = cv.getContext('2d'); g.drawImage(src.el, 0, 0, w, h);
+  if (!S.crop) return;
+  const x = S.crop.x * w, y = S.crop.y * h, sw = S.crop.w * w, sh = S.crop.h * h;
+  g.strokeStyle = 'rgba(255,185,56,.45)'; g.lineWidth = 1;
+  for (let i = 1; i < 8; i++) {
+    g.beginPath(); g.moveTo(x + sw * i / 8, y); g.lineTo(x + sw * i / 8, y + sh); g.stroke();
+    g.beginPath(); g.moveTo(x, y + sh * i / 8); g.lineTo(x + sw, y + sh * i / 8); g.stroke();
+  }
+  g.strokeStyle = C.amber; g.lineWidth = 2; g.strokeRect(x, y, sw, sh);
+  if (S.synced && S.game && S.advice && S.advice.best && !S.game.game_over()) {
+    const a = idxToDisp(uciToIdx(S.advice.best.slice(0, 2))), b = idxToDisp(uciToIdx(S.advice.best.slice(2, 4)));
+    const my = S.game.turn() === S.me;
+    g.globalAlpha = 0.85;
+    arrow(g, x + (a.c + .5) * sw / 8, y + (a.r + .5) * sh / 8, x + (b.c + .5) * sw / 8, y + (b.r + .5) * sh / 8, Math.max(5, sw / 40), my ? C.amber : C.blue);
+    g.globalAlpha = 1;
+  }
+}
+
+/* ---------- crop interaction ---------- */
+(function wireStage() {
+  const cv = $('#stage'); let drag = null;
+  const pt = e => { const r = cv.getBoundingClientRect(); return {x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height}; };
+  cv.addEventListener('pointerdown', e => { drag = pt(e); cv.setPointerCapture(e.pointerId); cv.focus(); });
+  cv.addEventListener('pointermove', e => {
+    if (!drag) return;
+    const p = pt(e), dx = p.x - drag.x, dy = p.y - drag.y, s = Math.max(Math.abs(dx), Math.abs(dy));
+    if (s < 12) return;
+    const x = dx < 0 ? drag.x - s : drag.x, y = dy < 0 ? drag.y - s : drag.y;
+    S.crop = {x: x / cv.width, y: y / cv.height, w: s / cv.width, h: s / cv.height};
+    drawStage();
+  });
+  const end = () => { if (drag) { drag = null; saveProfile(); render(); if (S.snap && hasTemplates()) processSnapshot(); } };
+  cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  cv.addEventListener('keydown', e => {
+    const k = {ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]}[e.key];
+    if (!k) return; e.preventDefault();
+    if (e.shiftKey) nudge(0, 0, k[0] + k[1]); else nudge(k[0], k[1], 0);
+  });
+})();
+function nudge(dx, dy, ds) {
+  const cv = $('#stage'); if (!S.crop || !cv.width) return;
+  S.crop.x += dx / cv.width; S.crop.y += dy / cv.height;
+  S.crop.w += ds / cv.width; S.crop.h += ds / cv.height;
+  saveProfile(); drawStage();
+}
+
+/* ---------- render ---------- */
+let histCache = '';
+function render() {
+  const stepState = {share: hasSrc(), frame: !!S.crop && hasSrc(), learn: hasTemplates() && S.synced};
+  let activeSet = false;
+  document.querySelectorAll('#steps li').forEach(li => {
+    const k = li.dataset.k;
+    let done = k === 'play' ? (stepState.share && stepState.frame && stepState.learn && !!S.advice) : stepState[k];
+    let st = done ? 'done' : (!activeSet ? 'active' : 'todo');
+    if (!done) activeSet = true;
+    li.dataset.s = st;
+  });
+  let status = S.status;
+  if (!status) {
+    if (NATIVE) status = nativeStatus();
+    else if (!hasSrc()) status = SNAP_ONLY ? 'Take a screenshot of your game, then tap Choose screenshot.' : 'Press Share screen and choose the window that shows your game.';
+    else if (!S.crop) status = 'Drag a square around the board on the preview.';
+    else if (!hasTemplates() || !S.synced) status = 'Use a screenshot of a starting position (a new game works), then press Learn pieces.';
+    else if (S.snap) status = 'Choose a new screenshot after each move to get fresh advice.';
+    else status = 'Tracking the board.';
+  }
+  if (S.synced && S.lost >= 10 && !S.statusWarn) status = 'Lost track of the board. Check the amber frame, or try Read board from screen or Flip side to move under Position tools.';
+  const st = $('#status'); st.textContent = status; st.className = (S.statusWarn || S.lost >= 10) ? 'warn' : '';
+  renderEngine();
+
+  const lvl = S.alert.level, bn = $('#banner');
+  const adv = S.advice;
+  let msg;
+  if (lvl) msg = alertText(lvl);
+  else if (adv && S.synced) { const u = userEval(adv); msg = zoneLabel(u) + ' (' + (u > 0 ? '+' : '') + u.toFixed(1) + ')'; }
+  else msg = 'Your alerts will show up here.';
+  bn.textContent = msg; bn.className = lvl ? 'l' + lvl : '';
+  if (lvl && Date.now() - S.alert.t < 3000) { bn.classList.add('flash'); }
+
+  let skipped = 0, cost = 0;
+  for (const h of S.hist) if (h.color === S.me && h.loss != null && !h.followed && h.loss >= 0.2) { skipped++; cost += h.loss; }
+  $('#stats').textContent = S.synced
+    ? (skipped ? 'You skipped the advice ' + skipped + (skipped === 1 ? ' time' : ' times') + ', costing about ' + cost.toFixed(1) + ' pawns.' : 'No costly deviations from the advice so far.')
+    : '';
+
+  const html = S.hist.slice().reverse().map((h, i) => {
+    const ply = S.hist.length - i, mine = h.color === S.me;
+    let tag = '\u2026', cls = '';
+    if (h.loss != null) {
+      if (h.followed) { tag = 'followed advice'; cls = 'good'; }
+      else if (h.loss < 0.2) { tag = 'fine'; cls = 'good'; }
+      else if (h.loss < 0.6) { tag = 'inaccuracy \u2212' + h.loss.toFixed(1); cls = 'mid'; }
+      else if (h.loss < 1.5) { tag = 'mistake \u2212' + h.loss.toFixed(1); cls = 'mid'; }
+      else { tag = 'blunder \u2212' + h.loss.toFixed(1); cls = 'bad'; }
+    }
+    const n = Math.ceil(ply / 2) + (h.color === 'w' ? '.' : '\u2026');
+    return '<li class="' + (mine ? 'me' : 'opp') + '"><span>' + n + '</span><span>' + h.san + (mine ? ' (you)' : '') + '</span><span class="tag ' + cls + '">' + tag + '</span></li>';
+  }).join('');
+  if (html !== histCache) { $('#hist').innerHTML = html || '<li><span></span><span style="color:var(--mute)">Moves appear here as they are played.</span><span></span></li>'; histCache = html; }
+  if (NATIVE) pushNative();
+}
+function renderEngine() { const p = $('#engineState'); p.textContent = E.label; p.className = 'pill ' + E.cls; }
+
+/* ---------- picture-in-picture overlay ---------- */
+async function popOut() {
+  if (!document.pictureInPictureEnabled) return say('This browser cannot float the overlay. Chrome, Edge or Safari can.', true);
+  try {
+    if (document.pictureInPictureElement) { await document.exitPictureInPicture(); return; }
+    if (!S.pipVideo) {
+      const v = document.createElement('video');
+      v.muted = true; v.playsInline = true; v.srcObject = $('#ovl').captureStream(10);
+      S.pipVideo = v;
+    }
+    drawOverlay();
+    await S.pipVideo.play();
+    await S.pipVideo.requestPictureInPicture();
+  } catch (e) { say('Could not open the floating overlay: ' + e.message, true); }
+}
+
+/* ---------- native (Android) glue ---------- */
+function nativeStatus() {
+  if (!S.crop) return 'Tap Frame board, then drag a square over your chess board.';
+  if (!S.nativeData) return 'Waiting for the first screen frame\u2026';
+  if (!hasTemplates() || !S.synced) return 'Open a new game at the starting position, then tap Learn pieces.';
+  return 'Tracking the board.';
+}
+window.onNativeBoard = function (b64) {
+  const bin = atob(b64), n = BW * BW, d = new Uint8ClampedArray(n * 4);
+  for (let i = 0, j = 0, k = 0; i < n; i++) { d[k++] = bin.charCodeAt(j++); d[k++] = bin.charCodeAt(j++); d[k++] = bin.charCodeAt(j++); d[k++] = 255; }
+  S.nativeData = d; S.nativeNew = true;
+};
+window.onFramed = function () { S.crop = {native: true}; S.nativeNew = false; render(); };
+let lastArrow = '', lastIsland = '';
+function islandText() {
+  if (!S.crop) return ['Tap to set up', 0];
+  if (!hasTemplates() || !S.synced || !S.game) return ['Tap to learn board', 0];
+  if (!S.advice || !S.advice.best) return ['Thinking…', S.alert.level];
+  const u = userEval(S.advice), ev = (u > 0 ? '+' : '') + u.toFixed(1);
+  const mv = S.advice.san || S.advice.best;
+  return [(S.game.turn() === S.me ? mv : 'Opp ' + mv) + '  ' + ev, S.alert.level];
+}
+function pushNative() {
+  let key = 'clear';
+  if (S.synced && S.game && S.advice && S.advice.best && !S.game.game_over()) {
+    const a = idxToDisp(uciToIdx(S.advice.best.slice(0, 2))), b = idxToDisp(uciToIdx(S.advice.best.slice(2, 4)));
+    key = [a.r, a.c, b.r, b.c, S.game.turn() === S.me ? 1 : 0].join(',');
+  }
+  if (key !== lastArrow) {
+    lastArrow = key;
+    if (key === 'clear') Android.clearArrow();
+    else { const q = key.split(',').map(Number); Android.setArrow(q[0], q[1], q[2], q[3], q[4] === 1); }
+  }
+  const it = islandText(), ik = it[0] + '|' + it[1];
+  if (ik !== lastIsland) { lastIsland = ik; Android.setIsland(it[0], it[1]); }
+}
+function wireNative() {
+  document.body.classList.add('native');
+  const paint = () => {
+    $('#meW').classList.toggle('on', S.me === 'w'); $('#meB').classList.toggle('on', S.me === 'b');
+    $('#arrowTgl').textContent = 'Arrow on board: ' + (S.arrowOn ? 'on' : 'off'); $('#arrowTgl').classList.toggle('on', S.arrowOn);
+    $('#sizeTgl').textContent = S.compact ? 'Show mini board' : 'Hide mini board';
+    $('#soundTgl').textContent = 'Sound: ' + (S.settings.sound ? 'on' : 'off');
+  };
+  const setMe = c => { S.me = c; S.meTouched = true; $('#me').value = c; S.alert.level = 0; saveProfile(); paint(); render(); };
+  $('#learn').textContent = 'Learn pieces';
+  $('#frame').onclick = () => Android.startFrame();
+  $('#nRead').onclick = () => { Android.requestFrame(); setTimeout(readBoard, 400); };
+  $('#nFlip').onclick = () => $('#flipTurn').click();
+  $('#meW').onclick = () => setMe('w'); $('#meB').onclick = () => setMe('b');
+  $('#arrowTgl').onclick = () => { S.arrowOn = !S.arrowOn; Android.setArrowEnabled(S.arrowOn); paint(); };
+  $('#sizeTgl').onclick = () => { S.compact = !S.compact; paint(); };
+  $('#soundTgl').onclick = () => { S.settings.sound = !S.settings.sound; saveProfile(); paint(); };
+  $('#lostMinus').onclick = () => { S.settings.lost = Math.max(-5, S.settings.lost - 0.25); S.alert.level = 0; saveProfile(); say('Alerts at ' + S.settings.lost.toFixed(2) + ' pawns.'); };
+  $('#lostPlus').onclick = () => { S.settings.lost = Math.min(-0.5, S.settings.lost + 0.25); S.alert.level = 0; saveProfile(); say('Alerts at ' + S.settings.lost.toFixed(2) + ' pawns.'); };
+  $('#closePanel').onclick = () => Android.closePanel();
+  $('#quit').onclick = () => Android.stop();
+  paint();
+  let lastH = 0;
+  setInterval(() => { const h = Math.ceil(document.body.getBoundingClientRect().height) + 6; if (h !== lastH) { lastH = h; Android.resize(h); } }, 400);
+}
+
+/* ---------- wiring ---------- */
+function wire() {
+  $('#share').onclick = share;
+  $('#learn').onclick = learnStart;
+  $('#snap').onclick = () => $('#snapFile').click();
+  $('#snapFile').onchange = e => { const f = e.target.files[0]; if (f) loadSnapshot(f); e.target.value = ''; };
+  $('#popout').onclick = popOut;
+  $('#me').value = S.me;
+  $('#me').onchange = e => { S.me = e.target.value; S.meTouched = true; S.alert.level = 0; saveProfile(); render(); };
+  document.querySelectorAll('#nudge button').forEach(b => b.onclick = () => { const [dx, dy, ds] = b.dataset.n.split(',').map(Number); nudge(dx, dy, ds); });
+  $('#setFen').onclick = () => {
+    const fen = $('#fen').value.trim(); if (!fen) return;
+    if (!window.Chess) return say('The chess library has not loaded yet.', true);
+    const t = new Chess();
+    if (!t.load(fen)) return say('That FEN is not valid.', true);
+    newGame(fen); say('Position set.');
+  };
+  $('#readBoard').onclick = readBoard;
+  $('#flipTurn').onclick = () => {
+    if (!S.game) return;
+    const parts = S.game.fen().split(' '); parts[1] = parts[1] === 'w' ? 'b' : 'w'; parts[3] = '-';
+    const keep = S.hist, ke = S.evals;
+    const t = new Chess();
+    if (!t.load(parts.join(' '))) return say('That flip gives an illegal position. Try Read board instead.', true);
+    newGame(parts.join(' ')); S.hist = keep; S.evals = ke; render(); say('Side to move flipped.');
+  };
+  const st = S.settings;
+  $('#tTime').value = st.time; $('#tTimeV').textContent = (st.time / 1000).toFixed(1) + 's';
+  $('#tLost').value = st.lost; $('#tMargin').value = st.margin; $('#tSound').checked = st.sound; $('#tView').value = st.view;
+  $('#tTime').oninput = e => { st.time = +e.target.value; $('#tTimeV').textContent = (st.time / 1000).toFixed(1) + 's'; saveProfile(); };
+  $('#tLost').onchange = e => { st.lost = Math.min(0, +e.target.value || -1.5); S.alert.level = 0; saveProfile(); render(); };
+  $('#tMargin').onchange = e => { st.margin = Math.max(0.2, +e.target.value || 0.7); S.alert.level = 0; saveProfile(); render(); };
+  $('#tSound').onchange = e => { st.sound = e.target.checked; saveProfile(); };
+  $('#tView').onchange = e => { st.view = e.target.value; saveProfile(); };
+  $('#engLoad').onclick = () => loadEngine($('#engUrl').value.trim() || null, null).then(() => S.game && requestAnalysis(S.game.fen()));
+  $('#engFile').onchange = e => { if (e.target.files[0]) loadEngine(null, e.target.files[0]).then(() => S.game && requestAnalysis(S.game.fen())); };
+  $('#resetTpl').onclick = () => { S.templates = {}; S.synced = false; S.game = null; S.hist = []; S.advice = null; saveProfile(); say('Learned pieces cleared. Learn them again from a starting position.'); };
+}
+
+function startTicker() {
+  let n = 0;
+  const loop = () => { n++; drawStage(); drawOverlay(); if (n % 2 === 0) tick(); if (n % 4 === 0) render(); };
+  try {
+    const w = new Worker(URL.createObjectURL(new Blob(['setInterval(function(){postMessage(1)},250)'], {type: 'text/javascript'})));
+    w.onmessage = loop;
+  } catch (e) { setInterval(loop, 250); }
+}
+
+(async function boot() {
+  loadProfile(); wire();
+  if (NATIVE) { S.crop = Android.isFramed() ? {native: true} : null; wireNative(); }
+  render();
+  if (SNAP_ONLY && !NATIVE) {
+    $('#share').hidden = true; $('#popout').hidden = true;
+    $('#snap').classList.add('primary');
+    $('#empty').innerHTML = '<div><strong>No screenshot yet</strong>Phones cannot watch another app live, so this works from screenshots. Take one of your game, then tap Choose screenshot.</div>';
+    document.querySelector('#steps li[data-k="share"]').innerHTML = '<b>Choose a screenshot</b>Of your game, after each move';
+    document.querySelector('#steps li[data-k="play"]').innerHTML = '<b>Play</b>Advice appears above the screenshot';
+  }
+  startTicker();
+  try { await loadScript(LIBS.chess); }
+  catch (e) { say('The chess library could not be loaded. This page needs an internet connection the first time it opens.', true); }
+  loadEngine(null, null).then(() => { if (S.game) requestAnalysis(S.game.fen()); });
+})();
+})();
+</script>
+</body>
+</html>
