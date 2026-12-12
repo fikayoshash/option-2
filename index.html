@@ -141,6 +141,10 @@ body.native{background:var(--bg);font-size:13px;line-height:1.35;-webkit-user-se
       <button id="nFlip">Flip turn</button>
       <button id="meW">I play White</button>
       <button id="meB">I play Black</button>
+      <button id="tFast">Think: fast</button>
+      <button id="tBal">Think: balanced</button>
+      <button id="tDeep">Think: deep</button>
+      <button id="mpvTgl">Alternatives: off</button>
       <button id="arrowTgl">Arrow on board: off</button>
       <button id="sizeTgl">Show mini board</button>
       <button id="soundTgl">Sound: on</button>
@@ -170,6 +174,7 @@ body.native{background:var(--bg);font-size:13px;line-height:1.35;-webkit-user-se
     <button id="popout">Pop out overlay (floats above other windows)</button>
     <div id="banner" role="status" aria-live="assertive"></div>
     <div id="stats"></div>
+    <div id="dbg" class="nat" style="font-size:11px;color:var(--mute);display:none"></div>
     <ul id="hist" aria-label="Moves seen on the board"></ul>
 
     <details>
@@ -233,8 +238,8 @@ const S = {
   video: $('#src'), stream: null, snap: null, crop: null, bottom: 'w', me: 'w', meTouched: false,
   templates: {}, game: null, synced: false, hist: [], evals: {}, advice: null,
   feat: new Array(64), lastCosts: null, avg: 0, pending: null, lost: 0,
-  stable: 0, lastHash: null, lastMism: -1, nativeData: null, nativeNew: false, compact: true, arrowOn: false,
-  settings: {time: 2000, lost: -1.5, margin: 0.7, sound: true, view: 'auto'},
+  multipv: 1, stable: 0, lastHash: null, lastMism: -1, nativeData: null, nativeNew: false, compact: true, arrowOn: false,
+  settings: {v: 2, time: 2000, lost: -1.5, margin: 0.7, sound: true, view: 'auto'},
   alert: {level: 0, t: 0}, status: '', statusWarn: false, ac: null
 };
 const E = {w: null, ready: false, busy: false, queued: null, cur: null, label: 'Engine: loading', cls: ''};
@@ -301,6 +306,7 @@ function loadProfile() {
     if (p.bottom) S.bottom = p.bottom;
     if (p.me) { S.me = p.me; S.meTouched = true; }
     if (p.settings) Object.assign(S.settings, p.settings);
+    if (S.settings.v !== 2) { S.settings.v = 2; S.settings.lost = -1.5; S.settings.margin = 0.7; }
     if (p.templates) for (const k in p.templates) S.templates[k] = Float32Array.from(p.templates[k]);
   } catch (e) {}
 }
@@ -550,7 +556,7 @@ function inferMove(costs, curCost, M) {
 
 function newGame(fen) {
   const g = new Chess(); g.load(fen);
-  S.game = g; S.synced = true; S.hist = []; S.evals = {}; S.advice = null;
+  S.game = g; S.synced = true; S.fromStart = fen === START_FEN; S.hist = []; S.evals = {}; S.advice = null;
   S.alert = {level: 0, t: 0}; S.pending = null; S.lost = 0;
   requestAnalysis(g.fen()); render();
 }
@@ -619,11 +625,53 @@ function doTick() {
 }
 
 /* ---------- engine ---------- */
+const LOCAL_ENGINES = ['./stockfish-19-lite-single.js'];
 function setEngine(label, cls) { E.label = label; E.cls = cls || ''; renderEngine(); }
-async function loadEngine(customUrl, file) {
+function engineShort() {
+  const m = (E.name || '').match(/Stockfish\s*([\d.]+)/i);
+  return (m ? 'Stockfish ' + m[1] : (E.name || 'ready')) + (E.native ? ' \u00b7 native' : '') + (E.basic ? ' (basic)' : '');
+}
+function startWorker(url) {
+  return new Promise(res => {
+    let w;
+    try { w = new Worker(url); } catch (e) { return res(null); }
+    const t = setTimeout(() => { try { w.terminate(); } catch (e) {} res(null); }, 25000);
+    w.onerror = () => { clearTimeout(t); try { w.terminate(); } catch (e) {} res(null); };
+    w.onmessage = ev => {
+      const line = typeof ev.data === 'string' ? ev.data : String(ev.data);
+      if (line.startsWith('id name ')) E.name = line.slice(8);
+      if (line === 'uciok') { clearTimeout(t); res(w); }
+    };
+    w.postMessage('uci');
+  });
+}
+function attach(w) {
+  w.onmessage = ev => onEngineLine(typeof ev.data === 'string' ? ev.data : String(ev.data));
+  w.onerror = () => setEngine('Engine: stopped unexpectedly', 'bad');
+  E.w = w;
+}
+async function loadEngine(customUrl, file, skipNative) {
   if (E.w) { try { E.w.terminate(); } catch (e) {} }
-  E.w = null; E.ready = false; E.busy = false; E.cur = null;
+  E.w = null; E.ready = false; E.busy = false; E.cur = null; E.name = ''; E.basic = false; E.stopping = false; E.native = false;
   setEngine('Engine: loading');
+  if (NATIVE && !file && !customUrl && !skipNative) {
+    try {
+      if (Android.hasNativeEngine() && Android.engineStart()) {
+        window.onEngineLine = onEngineLine;
+        window.onEngineExit = () => { if (E.native && !E.ready) { E.native = false; loadEngine(null, null, true); } else if (E.native) { E.ready = false; setEngine('Engine: stopped', 'bad'); } };
+        E.native = true;
+        E.w = {postMessage: s => Android.engineSend(s), terminate: () => { try { Android.engineStop(); } catch (e) {} }};
+        E.w.postMessage('uci');
+        return;
+      }
+    } catch (e) {}
+  }
+  if (NATIVE && !file && !customUrl) {
+    for (const u of LOCAL_ENGINES) {
+      const w = await startWorker(u);
+      if (w) { attach(w); onEngineLine('uciok'); return; }
+    }
+  }
   let text = null;
   try {
     if (file) text = await file.text();
@@ -633,59 +681,97 @@ async function loadEngine(customUrl, file) {
       }
     }
   } catch (e) {}
-  if (!text) { setEngine('Engine: could not load (see Settings)', 'bad'); say('The Stockfish engine could not be downloaded. Check your connection, or pick a local stockfish.js file under Settings.', true); return; }
+  if (!text) { setEngine('Engine: could not load', 'bad'); say('The Stockfish engine could not be loaded. Check your connection.', true); return; }
   try {
     const url = URL.createObjectURL(new Blob([text], {type: 'text/javascript'}));
-    const w = new Worker(url);
-    w.onmessage = ev => onEngineLine(typeof ev.data === 'string' ? ev.data : String(ev.data));
-    w.onerror = () => setEngine('Engine: failed to start', 'bad');
-    E.w = w; w.postMessage('uci');
+    E.basic = NATIVE;
+    attach(new Worker(url));
+    E.w.postMessage('uci');
   } catch (e) { setEngine('Engine: failed to start', 'bad'); }
 }
 function onEngineLine(line) {
-  if (line === 'uciok') { E.w.postMessage('isready'); return; }
-  if (line === 'readyok') { E.ready = true; setEngine('Engine: ready', 'ok'); runQueued(); return; }
+  if (line.startsWith('id name ')) { E.name = line.slice(8); return; }
+  if (line === 'uciok') {
+    if (E.native) {
+      const cpu = (NATIVE && Android.cpuCount && Android.cpuCount()) || 4;
+      E.w.postMessage('setoption name Threads value ' + Math.min(4, Math.max(2, Math.floor(cpu / 2))));
+      E.w.postMessage('setoption name Hash value 64');
+    } else E.w.postMessage('setoption name Hash value 16');
+    E.w.postMessage('isready'); return;
+  }
+  if (line === 'readyok') { E.ready = true; setEngine('Engine: ' + engineShort(), 'ok'); runQueued(); return; }
   if (line.startsWith('info ')) return onInfo(line);
   if (line.startsWith('bestmove')) return onBest(line);
 }
-function requestAnalysis(fen) {
+function requestAnalysis(fen, pre) {
   if (S.game && S.game.game_over()) { E.queued = null; return; }
-  E.queued = fen;
+  const key = fenKey(fen), hit = S.evals[key];
+  if (hit && hit.final && hit.depth >= 12) {
+    if (pre) return;
+    if (S.game && key === fenKey(S.game.fen())) { S.advice = hit; updateAlert(); scoreHistory(); render(); schedulePrefetch(fen, hit); return; }
+  }
+  E.queued = fen; E.queuedPre = !!pre;
   if (!E.w || !E.ready) return;
-  if (E.busy) { E.w.postMessage('stop'); return; }
+  if (E.busy) { if (!pre || (E.cur && E.cur.pre)) { E.stopping = true; E.w.postMessage('stop'); } return; }
   runQueued();
 }
 function runQueued() {
   if (!E.queued || E.busy || !E.ready) return;
-  const fen = E.queued; E.queued = null; E.busy = true; E.cur = {fen};
+  const fen = E.queued, pre = E.queuedPre;
+  E.queued = null; E.queuedPre = false; E.busy = true; E.stopping = false;
+  const mine = fen.split(' ')[1] === S.me;
+  const base = S.settings.time * (E.native ? 0.5 : 1);
+  const ms = Math.round(pre ? Math.max(3000, base * 2) : (mine ? base : Math.min(E.native ? 600 : 1000, base)));
+  E.cur = {fen, pre, t0: Date.now(), ms};
+  E.w.postMessage('setoption name MultiPV value ' + (pre ? 1 : S.multipv));
   E.w.postMessage('position fen ' + fen);
-  E.w.postMessage('go movetime ' + (fen.split(' ')[1] === S.me ? S.settings.time : Math.min(900, S.settings.time)));
+  E.w.postMessage('go depth 24 movetime ' + ms);
+}
+// While the opponent is thinking, work out our reply to their most likely move.
+function schedulePrefetch(fen, ev) {
+  try {
+    if (!ev || !ev.pv || !ev.pv[0] || fen.split(' ')[1] === S.me || !window.Chess) return;
+    const t = new Chess(); if (!t.load(fen)) return;
+    const u = ev.pv[0];
+    if (!t.move({from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4]})) return;
+    requestAnalysis(t.fen(), true);
+  } catch (e) {}
 }
 function onInfo(line) {
   const cur = E.cur; if (!cur || !E.busy) return;
   const sm = line.match(/ score (cp|mate) (-?\d+)/); if (!sm) return;
   if (/ (lowerbound|upperbound)/.test(line)) return;
   const d = +((line.match(/ depth (\d+)/) || [0, 0])[1]);
+  const mpv = +((line.match(/ multipv (\d+)/) || [0, 1])[1]);
+  const nps = +((line.match(/ nps (\d+)/) || [0, 0])[1]);
+  if (nps) E.nps = nps;
   const pv = ((line.match(/ pv (.+)$/) || [0, ''])[1]).split(' ').filter(Boolean);
   const n = +sm[2];
   const v = sm[1] === 'cp' ? n : (n > 0 ? 1 : -1) * (10000 - Math.abs(n) * 10);
   const white = cur.fen.split(' ')[1] === 'w' ? v : -v;
   const key = fenKey(cur.fen), prev = S.evals[key];
+  if (mpv > 1) {
+    if (prev) { prev.alts = prev.alts || {}; prev.alts[mpv] = {uci: pv[0] || '', san: pv[0] ? uciToSan(cur.fen, pv[0]) : '', white}; }
+    return;
+  }
   const best = pv[0] || (prev && prev.best) || '';
-  S.evals[key] = {white, depth: d, best, final: false, san: best ? uciToSan(cur.fen, best) : ''};
+  S.evals[key] = {white, depth: d, best, pv, fen: cur.fen, final: false, san: best ? uciToSan(cur.fen, best) : '', alts: prev && prev.alts ? prev.alts : {}};
   afterEval(key);
 }
 function onBest(line) {
   E.busy = false;
-  const cur = E.cur;
-  if (E.queued) { runQueued(); return; }
-  if (!cur) return;
-  const key = fenKey(cur.fen), bm = line.split(/\s+/)[1], ev = S.evals[key];
-  if (ev) {
-    ev.final = true;
-    if (bm && bm !== '(none)') { ev.best = bm; ev.san = uciToSan(cur.fen, bm); }
+  const cur = E.cur, interrupted = E.stopping;
+  E.stopping = false;
+  if (cur && !interrupted) {
+    const key = fenKey(cur.fen), bm = line.split(/\s+/)[1], ev = S.evals[key];
+    if (ev) {
+      ev.final = true;
+      if (bm && bm !== '(none)') { ev.best = bm; ev.san = uciToSan(cur.fen, bm); }
+    }
+    afterEval(key);
+    if (!cur.pre) schedulePrefetch(cur.fen, ev);
   }
-  afterEval(key);
+  runQueued();
 }
 function afterEval(key) {
   if (S.game && key === fenKey(S.game.fen())) { S.advice = S.evals[key]; updateAlert(); }
@@ -718,6 +804,8 @@ function zoneLabel(u) {
 function updateAlert() {
   const ev = S.advice; if (!ev || ev.depth < 8) return;
   if (NATIVE && (!ev.final || S.stable < 3)) return;
+  if (NATIVE && S.game && S.game.turn() !== S.me) return;
+  if (NATIVE && S.fromStart && S.hist.length < 6) return;
   const u = userEval(ev), L = S.settings.lost, m = S.settings.margin;
   const lvl = u <= L ? 2 : (u <= L + m ? 1 : 0);
   if (lvl > S.alert.level) { S.alert.level = lvl; S.alert.t = Date.now(); beep(lvl); }
@@ -761,9 +849,86 @@ function roundRect(g, x, y, w, h, r) {
   g.beginPath(); g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
   g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
 }
+const pvCache = {};
+function pvSan(fen, pv, n) {
+  const k = fen + '|' + pv.slice(0, n).join(' ');
+  if (k in pvCache) return pvCache[k];
+  let out = '';
+  try {
+    const t = new Chess(); t.load(fen);
+    const a = [];
+    for (const u of pv.slice(0, n)) { const m = t.move({from: u.slice(0, 2), to: u.slice(2, 4), promotion: u[4]}); if (!m) break; a.push(m.san); }
+    out = a.join(' ');
+  } catch (e) {}
+  pvCache[k] = out; return out;
+}
+function clipText(g, t, w) {
+  if (g.measureText(t).width <= w) return t;
+  while (t.length > 1 && g.measureText(t + '\u2026').width > w) t = t.slice(0, -1);
+  return t + '\u2026';
+}
+function evalColor(u) {
+  return u <= S.settings.lost ? C.bad : u <= S.settings.lost + S.settings.margin ? C.warn : u >= 0.3 ? C.mint : C.text;
+}
+function drawCompact(cv) {
+  const g = cv.getContext('2d'), W = 320, alts = S.multipv > 1, H = alts ? 196 : 164;
+  if (cv.height !== H * 2) cv.height = H * 2;
+  g.setTransform(2, 0, 0, 2, 0, 0);
+  g.fillStyle = C.bg; g.fillRect(0, 0, W, H);
+  const FB = '"Hanken Grotesk",system-ui,sans-serif', FH = '"Bricolage Grotesque","Hanken Grotesk",system-ui,sans-serif';
+  const ready = S.synced && S.game, over = ready && S.game.game_over();
+  const adv = ready ? S.advice : null, myTurn = ready && S.game.turn() === S.me;
+  const u = adv ? userEval(adv) : null;
+  const busy = !!(E.busy && E.cur && !E.cur.pre);
+  g.textBaseline = 'alphabetic'; g.textAlign = 'left'; g.font = '600 11px ' + FB; g.fillStyle = C.mute;
+  g.fillText(!ready ? 'WAITING FOR A POSITION' : over ? 'GAME OVER' : myTurn ? 'YOUR MOVE' : 'OPPONENT TO MOVE \u00b7 LIKELY REPLY', 16, 20);
+  let st = !E.ready ? E.label.replace('Engine: ', '') : adv ? ((adv.final && !busy ? 'depth ' + adv.depth : 'thinking \u00b7 d' + adv.depth)) : (ready ? 'thinking\u2026' : '');
+  if (busy && E.nps) st += ' \u00b7 ' + Math.round(E.nps / 1000) + 'k n/s';
+  g.textAlign = 'right'; g.fillText(st, 304, 20);
+  g.fillStyle = C.line; g.fillRect(16, 26, 288, 2);
+  if (busy && E.cur.ms) { g.fillStyle = C.amber; g.fillRect(16, 26, 288 * Math.min(1, (Date.now() - E.cur.t0) / E.cur.ms), 2); }
+  let big = '\u2014';
+  if (over) big = S.game.in_checkmate() ? 'Checkmate' : 'Draw';
+  else if (adv && adv.best) big = adv.san || adv.best;
+  else if (ready) big = '\u2026';
+  g.textAlign = 'left'; g.font = '700 40px ' + FH; g.fillStyle = myTurn ? C.amber : C.text; g.fillText(big, 16, 74);
+  if (u != null) {
+    g.textAlign = 'right'; g.font = '700 26px ' + FH; g.fillStyle = evalColor(u); g.fillText((u > 0 ? '+' : '') + u.toFixed(1), 304, 68);
+    g.font = '500 11px ' + FB; g.fillStyle = C.mute; g.fillText(zoneLabel(u), 304, 84);
+  }
+  g.textAlign = 'left'; g.font = '500 13px ' + FB; g.fillStyle = C.mute;
+  const pvs = adv && adv.pv && adv.fen ? pvSan(adv.fen, adv.pv, 7) : '';
+  g.fillText(clipText(g, pvs, 288), 16, 100);
+  const gx = 16, gy = 110, gw = 288, gh = 8;
+  const grd = g.createLinearGradient(gx, 0, gx + gw, 0);
+  grd.addColorStop(0, '#7a3434'); grd.addColorStop(0.5, '#2F5E5C'); grd.addColorStop(1, '#3f9d79');
+  g.fillStyle = grd; roundRect(g, gx, gy, gw, gh, 4); g.fill();
+  const pos = v => gx + (Math.max(-4, Math.min(4, v)) + 4) / 8 * gw;
+  g.fillStyle = C.bad; g.fillRect(pos(S.settings.lost) - 1, gy - 3, 2, gh + 6);
+  g.fillStyle = C.warn; g.fillRect(pos(S.settings.lost + S.settings.margin) - 1, gy - 3, 2, gh + 6);
+  if (u != null) { g.fillStyle = '#fff'; g.beginPath(); g.arc(pos(u), gy + gh / 2, 6, 0, 7); g.fill(); }
+  if (alts) {
+    g.font = '500 12px ' + FB; let y = 142;
+    for (const k of [2, 3]) {
+      const a = adv && adv.alts && adv.alts[k]; if (!a || !a.san) continue;
+      const au = (S.me === 'w' ? a.white : -a.white) / 100;
+      g.textAlign = 'left'; g.fillStyle = C.mute; g.fillText(k + '.  ' + a.san, 16, y);
+      g.textAlign = 'right'; g.fillStyle = evalColor(au); g.fillText((au > 0 ? '+' : '') + au.toFixed(1), 304, y);
+      y += 16;
+    }
+  }
+  const lvl = S.alert.level, by = H - 34;
+  const flashing = lvl > 0 && Date.now() - S.alert.t < 5000 && Math.floor((Date.now() - S.alert.t) / 350) % 2 === 0;
+  let fill = C.panel, txt = C.text, msg = adv ? zoneLabel(u) : (S.status ? S.status.slice(0, 44) : 'Ready when you are');
+  if (lvl === 1) { fill = flashing ? '#ffd27a' : C.amber; txt = '#2a1d00'; msg = alertText(1); }
+  if (lvl === 2) { fill = flashing ? '#ff8f8f' : C.bad; txt = '#2a0505'; msg = alertText(2); }
+  g.fillStyle = fill; roundRect(g, 16, by, 288, 26, 7); g.fill();
+  g.fillStyle = txt; g.textAlign = 'center'; g.font = '600 13px ' + FB; g.fillText(msg, 160, by + 17);
+}
 function drawOverlay() {
   const cv = $('#ovl'), g = cv.getContext('2d'), W = 320;
   const compact = NATIVE && S.compact, H = compact ? 140 : 440, oy = compact ? 300 : 0;
+  if (compact) { drawCompact(cv); return; }
   if (cv.height !== H * 2) cv.height = H * 2;
   g.setTransform(2, 0, 0, 2, 0, -2 * oy);
   g.fillStyle = C.bg; g.fillRect(0, oy, W, H);
@@ -993,6 +1158,7 @@ function pushNative() {
     const a = idxToDisp(uciToIdx(S.advice.best.slice(0, 2))), b = idxToDisp(uciToIdx(S.advice.best.slice(2, 4)));
     key = [a.r, a.c, b.r, b.c, S.game.turn() === S.me ? 1 : 0].join(',');
   }
+  try { const a = S.advice; $('#dbg').style.display = 'block'; $('#dbg').textContent = S.game ? ('plies ' + S.hist.length + ' | turn ' + S.game.turn() + ' | me ' + S.me + ' | white eval ' + (a ? (a.white / 100).toFixed(2) + ' d' + a.depth : '-') + ' | level ' + S.alert.level + ' | line ' + S.settings.lost.toFixed(2)) : ''; } catch (e) {}
   if (key !== lastArrow) {
     lastArrow = key;
     if (key === 'clear') Android.clearArrow();
@@ -1008,6 +1174,8 @@ function wireNative() {
     $('#arrowTgl').textContent = 'Arrow on board: ' + (S.arrowOn ? 'on' : 'off'); $('#arrowTgl').classList.toggle('on', S.arrowOn);
     $('#sizeTgl').textContent = S.compact ? 'Show mini board' : 'Hide mini board';
     $('#soundTgl').textContent = 'Sound: ' + (S.settings.sound ? 'on' : 'off');
+    $('#tFast').classList.toggle('on', S.settings.time === 1000); $('#tBal').classList.toggle('on', S.settings.time === 2000); $('#tDeep').classList.toggle('on', S.settings.time === 4000);
+    $('#mpvTgl').textContent = 'Alternatives: ' + (S.multipv > 1 ? 'on' : 'off'); $('#mpvTgl').classList.toggle('on', S.multipv > 1);
   };
   const setMe = c => { S.me = c; S.meTouched = true; $('#me').value = c; S.alert.level = 0; saveProfile(); paint(); render(); };
   $('#learn').textContent = 'Learn pieces';
@@ -1018,8 +1186,11 @@ function wireNative() {
   $('#arrowTgl').onclick = () => { S.arrowOn = !S.arrowOn; Android.setArrowEnabled(S.arrowOn); paint(); };
   $('#sizeTgl').onclick = () => { S.compact = !S.compact; paint(); };
   $('#soundTgl').onclick = () => { S.settings.sound = !S.settings.sound; saveProfile(); paint(); };
-  $('#lostMinus').onclick = () => { S.settings.lost = Math.max(-5, S.settings.lost - 0.25); S.alert.level = 0; saveProfile(); say('Alerts at ' + S.settings.lost.toFixed(2) + ' pawns.'); };
-  $('#lostPlus').onclick = () => { S.settings.lost = Math.min(-0.5, S.settings.lost + 0.25); S.alert.level = 0; saveProfile(); say('Alerts at ' + S.settings.lost.toFixed(2) + ' pawns.'); };
+  $('#lostMinus').onclick = () => { S.settings.lost = Math.min(-1.0, S.settings.lost + 0.25); S.alert.level = 0; saveProfile(); say('Alerts at ' + S.settings.lost.toFixed(2) + ' pawns.'); };
+  $('#lostPlus').onclick = () => { S.settings.lost = Math.max(-4, S.settings.lost - 0.25); S.alert.level = 0; saveProfile(); say('Alerts at ' + S.settings.lost.toFixed(2) + ' pawns.'); };
+  const setTime = ms => { S.settings.time = ms; saveProfile(); paint(); };
+  $('#tFast').onclick = () => setTime(1000); $('#tBal').onclick = () => setTime(2000); $('#tDeep').onclick = () => setTime(4000);
+  $('#mpvTgl').onclick = () => { S.multipv = S.multipv > 1 ? 1 : 3; paint(); if (S.game) { delete S.evals[fenKey(S.game.fen())]; requestAnalysis(S.game.fen()); } };
   $('#closePanel').onclick = () => Android.closePanel();
   $('#quit').onclick = () => Android.stop();
   paint();

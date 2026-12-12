@@ -44,6 +44,9 @@ import android.webkit.WebViewClient
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
+import org.json.JSONObject
+import java.io.BufferedWriter
+import java.io.File
 import androidx.webkit.WebViewAssetLoader
 import kotlin.math.abs
 
@@ -88,6 +91,8 @@ class CaptureService : Service() {
     private var arrowView: ArrowView? = null
     private var frameView: FrameView? = null
     private var island: TextView? = null
+    private var engineProc: Process? = null
+    private var engineIn: BufferedWriter? = null
     private var panelX = 0
     @Volatile private var paused = false
     @Volatile private var panelOpen = false
@@ -254,8 +259,17 @@ class CaptureService : Service() {
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
             .build()
         w.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? =
-                loader.shouldInterceptRequest(request.url)
+            override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+                val path = request.url.path ?: ""
+                if (path.endsWith(".wasm") && path.startsWith("/assets/")) {
+                    try {
+                        return WebResourceResponse("application/wasm", null, assets.open(path.removePrefix("/assets/")))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "wasm asset missing: $path")
+                    }
+                }
+                return loader.shouldInterceptRequest(request.url)
+            }
         }
         w.loadUrl("https://appassets.androidplatform.net/assets/index.html")
 
@@ -492,10 +506,70 @@ class CaptureService : Service() {
         main.post { web?.evaluateJavascript("window.onNativeBoard&&window.onNativeBoard('$b64')", null) }
     }
 
+    // ---------- native Stockfish process ----------
+
+    private fun enginePath(): String = applicationInfo.nativeLibraryDir + "/libstockfish.so"
+
+    @Synchronized
+    private fun launchEngine(): Boolean {
+        killEngine()
+        val f = File(enginePath())
+        if (!f.exists()) return false
+        return try {
+            val p = ProcessBuilder(f.absolutePath).redirectErrorStream(true).start()
+            engineProc = p
+            engineIn = p.outputStream.bufferedWriter()
+            val t = Thread {
+                try {
+                    p.inputStream.bufferedReader().forEachLine { line ->
+                        val js = "window.onEngineLine&&window.onEngineLine(" + JSONObject.quote(line) + ")"
+                        main.post { web?.evaluateJavascript(js, null) }
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "engine reader ended", e)
+                }
+                main.post { web?.evaluateJavascript("window.onEngineExit&&window.onEngineExit()", null) }
+            }
+            t.isDaemon = true
+            t.start()
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "engine start failed", e)
+            false
+        }
+    }
+
+    @Synchronized
+    private fun sendToEngine(cmd: String) {
+        try {
+            engineIn?.let { it.write(cmd); it.write("\n"); it.flush() }
+        } catch (e: Exception) {
+            Log.w(TAG, "engine write failed", e)
+        }
+    }
+
+    @Synchronized
+    private fun killEngine() {
+        try { engineIn?.write("quit\n"); engineIn?.flush() } catch (e: Exception) { }
+        try { engineProc?.destroy() } catch (e: Exception) { }
+        engineProc = null
+        engineIn = null
+    }
+
     // ---------- bridge used by the page ----------
 
     inner class Bridge {
         @JavascriptInterface fun isFramed(): Boolean = rect != null
+
+        @JavascriptInterface fun hasNativeEngine(): Boolean = File(enginePath()).exists()
+
+        @JavascriptInterface fun engineStart(): Boolean = launchEngine()
+
+        @JavascriptInterface fun engineSend(cmd: String) { sendToEngine(cmd) }
+
+        @JavascriptInterface fun engineStop() { killEngine() }
+
+        @JavascriptInterface fun cpuCount(): Int = Runtime.getRuntime().availableProcessors()
 
         @JavascriptInterface fun startFrame() { main.post { showFrame() } }
 
@@ -577,6 +651,7 @@ class CaptureService : Service() {
         arrowView?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         panel?.let { try { wm.removeView(it) } catch (e: Exception) { } }
         island?.let { try { wm.removeView(it) } catch (e: Exception) { } }
+        killEngine()
         try { web?.destroy() } catch (e: Exception) { }
         workerThread?.quitSafely()
         stopForeground(STOP_FOREGROUND_REMOVE)
